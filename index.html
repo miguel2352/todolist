@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lista de Tareas con Progreso</title>
+    
+    <!-- Hoja de estilos -->
+    <link rel="stylesheet" href="styles.css?v=9">
+    
+    <!-- Librerías de Firebase -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-storage-compat.js"></script>
+    
+    <!-- Librería de Gráficas (Chart.js) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"></script>
+</head>
+<body>
+    <!-- Menú Lateral -->
+    <div class="menu-overlay" id="menu-overlay"></div>
+    <div class="menu-drawer" id="menu-drawer" aria-hidden="true">
+        <button id="close-menu" class="close-menu" aria-label="Cerrar menu">&#10005;</button>
+        
+        <div class="drawer-section">
+            <h4>Sincronización en tiempo real</h4>
+            <p class="drawer-hint">&#9888;&#65039; Todos los celulares deben usar el <strong>mismo código</strong> para verse entre sí al instante.</p>
+            <div class="sync-code-box">
+                <span class="sync-code-label">Código actual</span>
+                <span id="sync-code-value" class="sync-code-value">obra-123</span>
+            </div>
+            <div class="sync-code-actions">
+                <button id="copy-sync-code" class="btn-small">&#128203; Copiar</button>
+                <button id="share-sync-code" class="btn-small">&#128228; Compartir</button>
+            </div>
+            <button id="connect-firebase" class="drawer-btn drawer-btn-primary">&#128293; Cambiar código</button>
+            <button id="use-default-code" class="drawer-btn">&#8635; Usar código predeterminado (obra-123)</button>
+            <div id="firebase-status" class="drawer-status">Desconectado</div>
+        </div>
+
+        <div class="drawer-section">
+            <h4>Registros</h4>
+            <button id="view-archive" class="drawer-btn">&#128194; Ver archivos</button>
+            <button id="export-pdf-drawer" class="drawer-btn drawer-btn-success">&#128196; Exportar PDF</button>
+        </div>
+
+        <div class="drawer-section">
+            <h4>Gráficas y reportes</h4>
+            <button id="view-charts-drawer" class="drawer-btn drawer-btn-primary">&#128202; Ir a gráficas / Scrap</button>
+        </div>
+
+        <div class="drawer-section">
+            <h4>Control de Turno</h4>
+            <button id="reset-shift-btn" class="drawer-btn" style="background: #e53e3e; color: white;">&#128260; Limpiar turno / Nuevo día</button>
+        </div>
+
+        <div class="drawer-section">
+            <h4>Comandos de voz</h4>
+            <p class="drawer-hint">Di: "nueva tarea ...", "actividades pendientes", "retomar tarea ...", "limpiar turno", "exportar pdf", "¿cómo va...?"</p>
+            <button id="voice-toggle-drawer" class="drawer-btn">&#127908; Activar comandos de voz</button>
+            <div id="voice-status" class="drawer-status">Comandos de voz apagados</div>
+        </div>
+    </div>
+
+    <!-- Botón flotante del micrófono -->
+    <button id="voice-mic-btn" class="voice-mic-btn" title="Comandos de voz" aria-label="Activar comandos de voz">&#127908;</button>
+
+    <!-- Contenedor Principal -->
+    <div class="container">
+        <div class="top-bar">
+            <h1>&#127959; DEPARTAMENTOS</h1>
+            <button id="menu-toggle" class="menu-toggle" aria-label="Abrir menu">&#9776;</button>
+        </div>
+
+        <div class="input-group top-input-group">
+            <input type="text" id="task-input" placeholder="Añadir un departamento...">
+            <button id="add-task-btn" class="btn-primary">
+                <span class="btn-icon">+</span>
+                <span class="btn-text">Añadir</span>
+            </button>
+        </div>
+
+        <div id="task-list"></div>
+    </div>
+
+    <!-- Panel de Archivos / Historial -->
+    <div id="archive-panel" class="archive-panel" role="dialog" aria-hidden="true">
+        <div class="archive-header">
+            <h3>&#128203; Registros</h3>
+            <div class="archive-actions">
+                <button id="view-charts-from-archive" class="btn-small">&#128202; Gráficas</button>
+                <button id="export-pdf-btn" class="btn-small btn-success">&#128196; PDF</button>
+                <button id="close-archive" class="btn-small">&#10005;</button>
+            </div>
+        </div>
+        <div id="archive-content"></div>
+    </div>
+
+    <!-- Modal: Conectar Firebase -->
+    <div id="firebase-modal" class="firebase-modal" hidden>
+        <div class="firebase-modal-card">
+            <h3>&#128293; Conectar Firebase</h3>
+            <p style="font-size:0.85rem;color:#e53e3e;background:#fff5f5;padding:0.6rem 0.8rem;border-radius:8px;margin:-0.5rem 0 0.75rem 0;">&#9888;&#65039; Escribe exactamente el mismo código en TODOS los dispositivos.</p>
+            <label>Configuración JSON (opcional)</label>
+            <textarea id="firebase-config-input" placeholder='{"apiKey":"..."}'></textarea>
+            <label>ID de la lista (código compartido)</label>
+            <input id="firebase-list-id" type="text" value="obra-123" placeholder="obra-123">
+            <div class="firebase-modal-actions">
+                <button id="firebase-modal-cancel" class="btn-secondary">Cancelar</button>
+                <button id="firebase-modal-default" class="btn-secondary">Usar predeterminada</button>
+                <button id="firebase-modal-connect" class="btn-primary">Conectar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Preguntar Nombre del Trabajador -->
+    <div id="completion-modal" class="firebase-modal" hidden>
+        <div class="firebase-modal-card">
+            <h3 id="completion-modal-title">&#9654;&#65039; Iniciar tarea</h3>
+            <label id="completion-modal-label">&iquest;Quién va a realizar este trabajo?</label>
+            <input id="completion-name-input" type="text" placeholder="Ej: Miguel">
+            <div class="firebase-modal-actions">
+                <button id="completion-modal-cancel" class="btn-secondary">Cancelar</button>
+                <button id="completion-modal-confirm" class="btn-primary">Confirmar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Alerta de Anormalidad (Reparaciones) -->
+    <div id="anomaly-modal" class="firebase-modal" hidden>
+        <div class="firebase-modal-card">
+            <h3>&#9888;&#65039; Alerta de anormalidad</h3>
+            <div id="anomaly-modal-body" style="font-size:0.95rem;color:#4a5568;line-height:1.5"></div>
+            <div class="firebase-modal-actions">
+                <button id="anomaly-modal-close" class="btn-primary">Entendido</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PANEL DE GRÁFICAS Y SCRAP (CON PESTAÑAS) -->
+    <div id="charts-panel" class="charts-panel" role="dialog" aria-hidden="true">
+        <div class="charts-container">
+            <div class="archive-header">
+                <h3>&#128202; Reportes y Scrap</h3>
+                <div class="archive-actions">
+                    <button id="close-charts" class="btn-small">&#10005;</button>
+                </div>
+            </div>
+            
+            <div class="charts-tabs">
+                <button id="tab-charts-btn" class="chart-tab-btn active">&#128202; Gráficas</button>
+                <button id="tab-scrap-btn" class="chart-tab-btn">&#9851;&#65039; Registrar Scrap</button>
+            </div>
+
+            <!-- Pestaña 1: Gráficas -->
+            <div id="tab-charts-content" class="tab-content active">
+                <div class="charts-grid">
+                    <div class="chart-card">
+                        <h4>&#128197; Scrap (kg) por Día</h4>
+                        <div class="chart-canvas-wrap"><canvas id="scrap-day-chart"></canvas></div>
+                    </div>
+                    <div class="chart-card">
+                        <h4>&#9851;&#65039; Scrap (kg) por Línea/Área</h4>
+                        <div class="chart-canvas-wrap"><canvas id="scrap-area-chart"></canvas></div>
+                    </div>
+                    <div class="chart-card">
+                        <h4>&#9888;&#65039; Anormalidades (fallas recurrentes)</h4>
+                        <div class="chart-canvas-wrap"><canvas id="anomalies-chart"></canvas></div>
+                    </div>
+                    <div class="chart-card">
+                        <h4>&#128100; Tareas cerradas por persona</h4>
+                        <div class="chart-canvas-wrap"><canvas id="people-chart"></canvas></div>
+                    </div>
+                    <div class="chart-card">
+                        <h4>&#9201;&#65039; Tiempo promedio por persona (min)</h4>
+                        <div class="chart-canvas-wrap"><canvas id="time-chart"></canvas></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Pestaña 2: Scrap General -->
+            <div id="tab-scrap-content" class="tab-content">
+                <div class="scrap-section">
+                    <div class="scrap-form-card">
+                        <h4>Registrar Nuevo Scrap</h4>
+                        <div class="scrap-inputs">
+                            <input type="text" id="scrap-area-input" placeholder="Línea / Área / Departamento...">
+                            <input type="number" id="scrap-kg-general-input" min="0" step="0.01" inputmode="decimal" placeholder="Cantidad (kg)">
+                            <button id="save-scrap-btn" class="btn-primary">Guardar</button>
+                        </div>
+                    </div>
+                    <div class="scrap-history-card">
+                        <h4>Historial de Scrap</h4>
+                        <div id="scrap-history-list"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Enlace al Script Definitivo -->
+    <script src="script.js?v=15"></script>
+</body>
+</html>
